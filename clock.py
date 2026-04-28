@@ -14,23 +14,23 @@ else:
     import os
 
 # Global variables
-time_format_24h = True  # True for 24h, False for 12h
-alarms = []  # List of alarm dictionaries: {'time': 'HH:MM', 'enabled': True, 'snooze_time': None, 'message': ''}
+time_format_24h = True
+alarms = []
 alarm_file = "alarms.json"
 last_hour = -1
-snooze_minutes = 5  # Default snooze time in minutes
 
 # Voice settings
 enable_hourly_chime = False
-alarm_speech_message = "现在是{time}，时间到了！"
+
+# UI references
+alarm_tree = None
+edit_window = None
+edit_time_entry = None
+edit_msg_entry = None
+edit_enabled_var = None
+current_edit_index = None
 
 def get_time():
-    """
-    Fetches the current time and date.
-    
-    Returns:
-        tuple: A tuple containing the current time (string) and date (string).
-    """
     now = datetime.datetime.now()
     global time_format_24h
     
@@ -43,32 +43,20 @@ def get_time():
     return current_time, current_date
 
 def get_time_24h():
-    """
-    Gets current time in 24-hour format for internal comparison.
-    """
     now = datetime.datetime.now()
     return now.strftime("%H:%M")
 
 def get_current_hour():
-    """
-    Gets current hour for hourly chime.
-    """
     now = datetime.datetime.now()
     return now.hour
 
 def update_clock():
-    """
-    Updates the displayed time and date on the GUI.
-    """
     current_time, current_date = get_time()
     time_label.config(text=current_time)
     date_label.config(text=current_date)
-    root.after(1000, update_clock)  # Schedule next update after 1 second
+    root.after(1000, update_clock)
 
 def toggle_time_format():
-    """
-    Toggles between 24-hour and 12-hour time format.
-    """
     global time_format_24h
     time_format_24h = not time_format_24h
     
@@ -84,22 +72,17 @@ def toggle_time_format():
     update_alarm_list()
 
 def check_alarms():
-    """
-    Periodically checks if any alarm should ring.
-    """
     global last_hour, enable_hourly_chime
     
     current_time_24h = get_time_24h()
     current_hour = get_current_hour()
     
-    # Check for hourly chime
     if enable_hourly_chime and current_hour != last_hour:
         now = datetime.datetime.now()
         if now.minute == 0:
             last_hour = current_hour
             speak_hourly_chime(current_hour)
     
-    # Check alarms
     for alarm in alarms:
         if not alarm.get('enabled', True):
             continue
@@ -107,55 +90,44 @@ def check_alarms():
         alarm_time = alarm['time']
         snooze_time = alarm.get('snooze_time')
         
-        # Check if snooze time has arrived
         if snooze_time:
             if current_time_24h == snooze_time:
                 trigger_alarm(alarm, is_snooze=True)
                 alarm['snooze_time'] = None
                 save_alarms()
+                update_alarm_list()
         else:
-            # Check regular alarm time
             if current_time_24h == alarm_time:
                 trigger_alarm(alarm, is_snooze=False)
     
     root.after(1000, check_alarms)
 
 def trigger_alarm(alarm, is_snooze=False):
-    """
-    Triggers the alarm notification.
-    """
     alarm_time = alarm['time']
     message = alarm.get('message', '')
     
-    # Show message
     if is_snooze:
         title = "贪睡提醒"
-        msg = f"贪睡时间到！原闹钟时间: {alarm_time}"
+        msg = f"贪睡时间到！\n原闹钟时间: {format_time_for_display(alarm_time)}"
     else:
         title = "闹钟"
-        msg = f"闹钟响铃: {alarm_time}"
+        msg = f"闹钟响铃\n时间: {format_time_for_display(alarm_time)}"
     
     if message:
-        msg += f"\n{message}"
+        msg += f"\n\n播报消息:\n{message}"
     
-    # Play sound in a separate thread
     sound_thread = threading.Thread(target=play_sound)
     sound_thread.start()
     
-    # Show notification
     show_alarm_window(alarm, title, msg)
 
 def show_alarm_window(alarm, title, message):
-    """
-    Shows a custom alarm window with snooze and dismiss options.
-    """
     alarm_window = Toplevel(root)
     alarm_window.title(title)
-    alarm_window.geometry("350x200")
+    alarm_window.geometry("400x250")
     alarm_window.resizable(False, False)
     alarm_window.attributes('-topmost', True)
     
-    # Center the window
     alarm_window.update_idletasks()
     width = alarm_window.winfo_width()
     height = alarm_window.winfo_height()
@@ -163,25 +135,31 @@ def show_alarm_window(alarm, title, message):
     y = (alarm_window.winfo_screenheight() // 2) - (height // 2)
     alarm_window.geometry('{}x{}+{}+{}'.format(width, height, x, y))
     
-    # Message label
-    Label(alarm_window, text=message, font=("Arial", 12), wraplength=300).pack(pady=20)
+    title_frame = Frame(alarm_window, bg="#FF6B6B")
+    title_frame.pack(fill=X, pady=(0, 10))
     
-    # Snooze time options
+    title_label = Label(title_frame, text="⏰ " + title, font=("Arial", 16, "bold"), 
+                       bg="#FF6B6B", fg="white", pady=10)
+    title_label.pack()
+    
+    msg_label = Label(alarm_window, text=message, font=("Arial", 12), 
+                      wraplength=350, justify=CENTER)
+    msg_label.pack(pady=15)
+    
     snooze_frame = Frame(alarm_window)
     snooze_frame.pack(pady=10)
     
-    Label(snooze_frame, text="贪睡时间:").pack(side=LEFT, padx=5)
+    Label(snooze_frame, text="贪睡时间:", font=("Arial", 10)).pack(side=LEFT, padx=5)
     
     snooze_var = StringVar(value="5")
     snooze_options = ["1", "5", "10", "15", "30"]
     snooze_menu = ttk.Combobox(snooze_frame, textvariable=snooze_var, 
-                                 values=snooze_options, width=5, state="readonly")
+                                 values=snooze_options, width=5, state="readonly", font=("Arial", 10))
     snooze_menu.pack(side=LEFT, padx=5)
-    Label(snooze_frame, text="分钟").pack(side=LEFT)
+    Label(snooze_frame, text="分钟", font=("Arial", 10)).pack(side=LEFT)
     
-    # Buttons frame
     btn_frame = Frame(alarm_window)
-    btn_frame.pack(pady=10)
+    btn_frame.pack(pady=15)
     
     def snooze():
         minutes = int(snooze_var.get())
@@ -189,51 +167,41 @@ def show_alarm_window(alarm, title, message):
         alarm_window.destroy()
     
     def dismiss():
-        # Remove alarm from list if not a snooze
         if alarm in alarms:
             alarms.remove(alarm)
             update_alarm_list()
             save_alarms()
         alarm_window.destroy()
     
-    snooze_btn = Button(btn_frame, text=f"贪睡 {snooze_var.get()} 分钟", 
-                         command=snooze, font=("Arial", 10), width=12)
+    snooze_btn = Button(btn_frame, text=f"😴 贪睡 {snooze_var.get()} 分钟", 
+                         command=snooze, font=("Arial", 11, "bold"), 
+                         width=14, bg="#FFD93D", fg="#333")
     snooze_btn.pack(side=LEFT, padx=10)
     
-    dismiss_btn = Button(btn_frame, text="关闭", command=dismiss, 
-                          font=("Arial", 10), width=12)
+    dismiss_btn = Button(btn_frame, text="✕ 关闭", command=dismiss, 
+                          font=("Arial", 11, "bold"), 
+                          width=10, bg="#6BCB77", fg="white")
     dismiss_btn.pack(side=LEFT, padx=10)
     
-    # Speak alarm message
     threading.Thread(target=speak_alarm_message, args=(alarm,)).start()
 
 def set_snooze(alarm, minutes):
-    """
-    Sets snooze time for an alarm.
-    """
     now = datetime.datetime.now()
     snooze_time = now + datetime.timedelta(minutes=minutes)
     alarm['snooze_time'] = snooze_time.strftime("%H:%M")
     save_alarms()
+    update_alarm_list()
     messagebox.showinfo("贪睡已设置", f"将在 {minutes} 分钟后再次提醒")
 
 def play_sound():
-    """
-    Plays a notification sound.
-    """
     if platform.system() == "Windows":
-        # Play a beep sound multiple times
         for _ in range(3):
             winsound.Beep(800, 500)
             winsound.Beep(1000, 500)
     else:
-        # For macOS and Linux
         os.system('say "Alarm ringing!"')
 
 def speak_hourly_chime(hour):
-    """
-    Speaks the hourly chime.
-    """
     if time_format_24h:
         time_str = f"{hour}点整"
     else:
@@ -250,13 +218,9 @@ def speak_hourly_chime(hour):
     speak_text(message)
 
 def speak_alarm_message(alarm):
-    """
-    Speaks the alarm message.
-    """
     alarm_time = alarm['time']
     custom_message = alarm.get('message', '')
     
-    # Parse time for speech
     hour, minute = map(int, alarm_time.split(':'))
     
     if time_format_24h:
@@ -290,45 +254,33 @@ def speak_alarm_message(alarm):
     speak_text(message)
 
 def speak_text(text):
-    """
-    Speaks text using system speech engine.
-    """
     if platform.system() == "Windows":
         try:
             import comtypes.client
             voice = comtypes.client.CreateObject("SAPI.SpVoice")
             voice.Speak(text)
         except ImportError:
-            # Fallback to simple beep if SAPI not available
             winsound.Beep(1000, 1000)
-    elif platform.system() == "Darwin":  # macOS
+    elif platform.system() == "Darwin":
         os.system(f'say "{text}"')
-    else:  # Linux
-        # Try espeak
+    else:
         os.system(f'espeak "{text}" 2>/dev/null || spd-say "{text}" 2>/dev/null')
 
 def parse_time_input(time_str):
-    """
-    Parses time input, supporting both 24h and 12h formats.
-    Returns time in 24h format (HH:MM) or raises ValueError.
-    """
     time_str = time_str.strip().upper()
     
-    # Try 24h format first
     try:
         parsed = datetime.datetime.strptime(time_str, "%H:%M")
         return parsed.strftime("%H:%M")
     except ValueError:
         pass
     
-    # Try 12h format without AM/PM indicator
     try:
         parsed = datetime.datetime.strptime(time_str, "%I:%M")
         return parsed.strftime("%H:%M")
     except ValueError:
         pass
     
-    # Try 12h format with AM/PM
     formats = ["%I:%M %p", "%I:%M%p", "%H:%M"]
     for fmt in formats:
         try:
@@ -340,9 +292,6 @@ def parse_time_input(time_str):
     raise ValueError(f"Invalid time format: {time_str}")
 
 def format_time_for_display(time_24h):
-    """
-    Formats 24h time string for display based on current setting.
-    """
     global time_format_24h
     
     parsed = datetime.datetime.strptime(time_24h, "%H:%M")
@@ -353,9 +302,6 @@ def format_time_for_display(time_24h):
         return parsed.strftime("%I:%M %p")
 
 def set_alarm():
-    """
-    Sets an alarm based on user input.
-    """
     alarm_time_str = alarm_entry.get().strip()
     alarm_message = alarm_message_entry.get().strip()
     
@@ -366,13 +312,11 @@ def set_alarm():
     try:
         alarm_time_24h = parse_time_input(alarm_time_str)
         
-        # Check for duplicate alarms (same time)
         existing_times = [a['time'] for a in alarms]
         if alarm_time_24h in existing_times:
             messagebox.showwarning("重复闹钟", "该时间的闹钟已存在")
             return
         
-        # Add new alarm
         new_alarm = {
             'time': alarm_time_24h,
             'enabled': True,
@@ -386,7 +330,6 @@ def set_alarm():
         update_alarm_list()
         save_alarms()
         
-        # Clear input fields
         alarm_entry.delete(0, END)
         alarm_message_entry.delete(0, END)
         
@@ -400,168 +343,216 @@ def set_alarm():
                            "12小时制: HH:MM AM/PM (例如 2:30 PM)")
 
 def delete_alarm():
-    """
-    Deletes a selected alarm from the list.
-    """
-    selection = alarm_listbox.curselection()
+    selection = alarm_tree.selection()
     if not selection:
         messagebox.showwarning("未选择", "请先选择要删除的闹钟")
         return
     
-    index = selection[0]
-    if 0 <= index < len(alarms):
-        deleted_alarm = alarms.pop(index)
-        update_alarm_list()
-        save_alarms()
-        display_time = format_time_for_display(deleted_alarm['time'])
-        messagebox.showinfo("已删除", f"闹钟已删除: {display_time}")
+    for item in selection:
+        index = alarm_tree.index(item)
+        if 0 <= index < len(alarms):
+            deleted_alarm = alarms.pop(index)
+            display_time = format_time_for_display(deleted_alarm['time'])
+            messagebox.showinfo("已删除", f"闹钟已删除: {display_time}")
+    
+    update_alarm_list()
+    save_alarms()
 
-def edit_alarm():
-    """
-    Edits a selected alarm.
-    """
-    selection = alarm_listbox.curselection()
+def toggle_alarm_enabled(event=None):
+    selection = alarm_tree.selection()
+    if not selection:
+        return
+    
+    for item in selection:
+        index = alarm_tree.index(item)
+        if 0 <= index < len(alarms):
+            alarm = alarms[index]
+            alarm['enabled'] = not alarm.get('enabled', True)
+    
+    update_alarm_list()
+    save_alarms()
+
+def show_inline_edit(event=None):
+    global edit_window, edit_time_entry, edit_msg_entry, edit_enabled_var, current_edit_index
+    
+    selection = alarm_tree.selection()
     if not selection:
         messagebox.showwarning("未选择", "请先选择要编辑的闹钟")
         return
     
-    index = selection[0]
-    if 0 <= index < len(alarms):
-        alarm = alarms[index]
-        show_edit_window(alarm, index)
-
-def show_edit_window(alarm, index):
-    """
-    Shows the edit window for an alarm.
-    """
+    item = selection[0]
+    index = alarm_tree.index(item)
+    if index < 0 or index >= len(alarms):
+        return
+    
+    if edit_window is not None and edit_window.winfo_exists():
+        edit_window.destroy()
+    
+    current_edit_index = index
+    alarm = alarms[index]
+    
+    bbox = alarm_tree.bbox(item)
+    if not bbox:
+        return
+    
+    x, y, width, height = bbox
+    
+    tree_x = alarm_tree.winfo_rootx()
+    tree_y = alarm_tree.winfo_rooty()
+    
     edit_window = Toplevel(root)
-    edit_window.title("编辑闹钟")
-    edit_window.geometry("350x200")
-    edit_window.resizable(False, False)
-    edit_window.transient(root)
-    edit_window.grab_set()
+    edit_window.overrideredirect(True)
+    edit_window.geometry(f"{width + 20}x{120}")
+    edit_window.configure(bg="#E8F4FD")
     
-    # Center the window
     edit_window.update_idletasks()
-    width = edit_window.winfo_width()
-    height = edit_window.winfo_height()
-    x = (edit_window.winfo_screenwidth() // 2) - (width // 2)
-    y = (edit_window.winfo_screenheight() // 2) - (height // 2)
-    edit_window.geometry('{}x{}+{}+{}'.format(width, height, x, y))
+    ew_width = edit_window.winfo_width()
+    ew_height = edit_window.winfo_height()
     
-    # Time entry
-    time_frame = Frame(edit_window)
-    time_frame.pack(pady=10)
+    pos_x = tree_x + x - 10
+    pos_y = tree_y + y + height
     
-    Label(time_frame, text="闹钟时间:").pack(side=LEFT, padx=5)
-    time_entry = Entry(time_frame, width=15)
-    time_entry.pack(side=LEFT, padx=5)
-    time_entry.insert(0, format_time_for_display(alarm['time']))
+    screen_width = root.winfo_screenwidth()
+    screen_height = root.winfo_screenheight()
     
-    # Message entry
-    msg_frame = Frame(edit_window)
-    msg_frame.pack(pady=10)
+    if pos_x + ew_width > screen_width:
+        pos_x = screen_width - ew_width - 10
+    if pos_y + ew_height > screen_height:
+        pos_y = tree_y + y - ew_height - 5
     
-    Label(msg_frame, text="播报消息:").pack(side=LEFT, padx=5)
-    msg_entry = Entry(msg_frame, width=25)
-    msg_entry.pack(side=LEFT, padx=5)
-    msg_entry.insert(0, alarm.get('message', ''))
+    edit_window.geometry(f"+{pos_x}+{pos_y}")
     
-    # Enabled checkbox
-    enabled_var = BooleanVar(value=alarm.get('enabled', True))
-    enabled_check = Checkbutton(edit_window, text="启用闹钟", variable=enabled_var)
-    enabled_check.pack(pady=5)
+    frame = Frame(edit_window, bg="#E8F4FD", padx=10, pady=10)
+    frame.pack(fill=BOTH, expand=True)
     
-    # Buttons
-    btn_frame = Frame(edit_window)
-    btn_frame.pack(pady=10)
+    time_frame = Frame(frame, bg="#E8F4FD")
+    time_frame.pack(fill=X, pady=2)
+    Label(time_frame, text="时间:", font=("Arial", 9), bg="#E8F4FD").pack(side=LEFT)
+    edit_time_entry = Entry(time_frame, font=("Arial", 10), width=15)
+    edit_time_entry.pack(side=LEFT, padx=5)
+    edit_time_entry.insert(0, format_time_for_display(alarm['time']))
     
-    def save_edit():
-        new_time_str = time_entry.get().strip()
-        new_message = msg_entry.get().strip()
-        new_enabled = enabled_var.get()
+    msg_frame = Frame(frame, bg="#E8F4FD")
+    msg_frame.pack(fill=X, pady=2)
+    Label(msg_frame, text="消息:", font=("Arial", 9), bg="#E8F4FD").pack(side=LEFT)
+    edit_msg_entry = Entry(msg_frame, font=("Arial", 10), width=25)
+    edit_msg_entry.pack(side=LEFT, padx=5)
+    edit_msg_entry.insert(0, alarm.get('message', ''))
+    
+    edit_enabled_var = BooleanVar(value=alarm.get('enabled', True))
+    enabled_check = Checkbutton(frame, text="启用", variable=edit_enabled_var, 
+                                 font=("Arial", 9), bg="#E8F4FD", selectcolor="#E8F4FD")
+    enabled_check.pack(anchor=W, pady=2)
+    
+    btn_frame = Frame(frame, bg="#E8F4FD")
+    btn_frame.pack(fill=X, pady=5)
+    
+    def save_inline_edit():
+        global current_edit_index, edit_window
+        
+        new_time_str = edit_time_entry.get().strip()
+        new_message = edit_msg_entry.get().strip()
+        new_enabled = edit_enabled_var.get()
+        
+        if current_edit_index is None or current_edit_index >= len(alarms):
+            edit_window.destroy()
+            edit_window = None
+            current_edit_index = None
+            return
         
         try:
             new_time_24h = parse_time_input(new_time_str)
             
-            # Check if time changed and conflicts with other alarms
-            if new_time_24h != alarm['time']:
-                for i, a in enumerate(alarms):
-                    if i != index and a['time'] == new_time_24h:
-                        messagebox.showwarning("重复闹钟", "该时间的闹钟已存在")
-                        return
+            for i, a in enumerate(alarms):
+                if i != current_edit_index and a['time'] == new_time_24h:
+                    messagebox.showwarning("重复闹钟", "该时间的闹钟已存在")
+                    return
             
-            # Update alarm
-            alarm['time'] = new_time_24h
-            alarm['message'] = new_message
-            alarm['enabled'] = new_enabled
-            alarm['snooze_time'] = None  # Clear snooze when editing
+            alarms[current_edit_index]['time'] = new_time_24h
+            alarms[current_edit_index]['message'] = new_message
+            alarms[current_edit_index]['enabled'] = new_enabled
+            alarms[current_edit_index]['snooze_time'] = None
             
             alarms.sort(key=lambda x: x['time'])
             update_alarm_list()
             save_alarms()
             
             edit_window.destroy()
-            messagebox.showinfo("成功", "闹钟已更新")
+            edit_window = None
+            current_edit_index = None
             
         except ValueError:
-            messagebox.showerror("时间格式错误", 
-                               "请输入有效的时间格式:\n"
-                               "24小时制: HH:MM (例如 14:30)\n"
-                               "12小时制: HH:MM AM/PM (例如 2:30 PM)")
+            messagebox.showerror("时间格式错误", "请输入有效的时间格式")
     
-    save_btn = Button(btn_frame, text="保存", command=save_edit, width=10)
-    save_btn.pack(side=LEFT, padx=10)
+    def cancel_inline_edit():
+        global edit_window, current_edit_index
+        edit_window.destroy()
+        edit_window = None
+        current_edit_index = None
     
-    cancel_btn = Button(btn_frame, text="取消", command=edit_window.destroy, width=10)
-    cancel_btn.pack(side=LEFT, padx=10)
-
-def toggle_alarm_enabled(event=None):
-    """
-    Toggles alarm enabled state when double-clicked.
-    """
-    selection = alarm_listbox.curselection()
-    if not selection:
-        return
+    save_btn = Button(btn_frame, text="保存", command=save_inline_edit, 
+                      font=("Arial", 9, "bold"), bg="#4CAF50", fg="white", width=8)
+    save_btn.pack(side=LEFT, padx=3)
     
-    index = selection[0]
-    if 0 <= index < len(alarms):
-        alarm = alarms[index]
-        alarm['enabled'] = not alarm.get('enabled', True)
-        update_alarm_list()
-        save_alarms()
+    cancel_btn = Button(btn_frame, text="取消", command=cancel_inline_edit, 
+                        font=("Arial", 9), width=8)
+    cancel_btn.pack(side=LEFT, padx=3)
+    
+    edit_time_entry.focus_set()
+    edit_window.grab_set()
+    
+    def on_focus_out(event):
+        cancel_inline_edit()
+    
+    edit_window.bind("<FocusOut>", on_focus_out)
+    edit_time_entry.bind("<Return>", lambda e: save_inline_edit())
+    edit_time_entry.bind("<Escape>", lambda e: cancel_inline_edit())
+    edit_msg_entry.bind("<Return>", lambda e: save_inline_edit())
+    edit_msg_entry.bind("<Escape>", lambda e: cancel_inline_edit())
 
 def update_alarm_list():
-    """
-    Updates the displayed list of active alarms.
-    """
-    alarm_listbox.delete(0, END)
+    global alarm_tree
     
-    for alarm in alarms:
+    for item in alarm_tree.get_children():
+        alarm_tree.delete(item)
+    
+    for i, alarm in enumerate(alarms):
         time_24h = alarm['time']
         display_time = format_time_for_display(time_24h)
         enabled = alarm.get('enabled', True)
         message = alarm.get('message', '')
         snooze = alarm.get('snooze_time')
         
-        # Build display text
-        status = "✓" if enabled else "✗"
-        snooze_text = f" [贪睡至: {format_time_for_display(snooze)}]" if snooze else ""
-        msg_text = f" - {message}" if message else ""
+        status_icon = "✓" if enabled else "✗"
+        status_text = "启用" if enabled else "禁用"
         
-        display_text = f"{status} {display_time}{snooze_text}{msg_text}"
-        
-        if enabled:
-            alarm_listbox.insert(END, display_text)
-            alarm_listbox.itemconfig(END, {'fg': 'black'})
+        if snooze:
+            snooze_display = format_time_for_display(snooze)
+            extra_info = f"[贪睡至: {snooze_display}]"
         else:
-            alarm_listbox.insert(END, display_text)
-            alarm_listbox.itemconfig(END, {'fg': 'gray'})
+            extra_info = ""
+        
+        display_msg = message if message else "（无消息）"
+        
+        values = (status_icon, display_time, display_msg, extra_info)
+        
+        item_id = alarm_tree.insert("", END, iid=str(i), values=values)
+        
+        if snooze:
+            alarm_tree.tag_configure('snooze', background='#FFF3CD')
+            alarm_tree.item(item_id, tags=('snooze',))
+        elif not enabled:
+            alarm_tree.tag_configure('disabled', foreground='gray')
+            alarm_tree.item(item_id, tags=('disabled',))
+        else:
+            if i % 2 == 0:
+                alarm_tree.tag_configure('even', background='#F8F9FA')
+                alarm_tree.item(item_id, tags=('even',))
+            else:
+                alarm_tree.tag_configure('odd', background='#FFFFFF')
+                alarm_tree.item(item_id, tags=('odd',))
 
 def save_alarms():
-    """
-    Saves alarms to JSON file.
-    """
     try:
         with open(alarm_file, 'w', encoding='utf-8') as f:
             json.dump({
@@ -573,9 +564,6 @@ def save_alarms():
         print(f"Error saving alarms: {e}")
 
 def load_alarms():
-    """
-    Loads alarms from JSON file.
-    """
     global alarms, time_format_24h, enable_hourly_chime, last_hour
     
     if os.path.exists(alarm_file):
@@ -586,128 +574,156 @@ def load_alarms():
                 time_format_24h = data.get('time_format_24h', True)
                 enable_hourly_chime = data.get('enable_hourly_chime', False)
                 
-                # Clear any snooze times on startup (they may have passed)
                 for alarm in alarms:
                     alarm['snooze_time'] = None
                 
-                # Sort alarms by time
                 alarms.sort(key=lambda x: x['time'])
                 
         except Exception as e:
             print(f"Error loading alarms: {e}")
             alarms = []
     
-    # Initialize last_hour for hourly chime
     last_hour = get_current_hour()
 
 def toggle_hourly_chime():
-    """
-    Toggles hourly chime on/off.
-    """
     global enable_hourly_chime
     enable_hourly_chime = not enable_hourly_chime
     
     if enable_hourly_chime:
-        chime_btn.config(text="关闭整点报时")
+        chime_btn.config(text="🔕 关闭整点报时", bg="#FF6B6B", fg="white")
     else:
-        chime_btn.config(text="开启整点报时")
+        chime_btn.config(text="🔔 开启整点报时", bg="#4ECDC4", fg="white")
     
     save_alarms()
 
-# Create the main window
+def create_alarm_tree(parent):
+    global alarm_tree
+    
+    columns = ("status", "time", "message", "extra")
+    
+    alarm_tree = ttk.Treeview(parent, columns=columns, show="headings", 
+                                 height=10, selectmode=BROWSE)
+    
+    alarm_tree.heading("status", text="状态")
+    alarm_tree.heading("time", text="闹钟时间")
+    alarm_tree.heading("message", text="播报消息")
+    alarm_tree.heading("extra", text="附加信息")
+    
+    alarm_tree.column("status", width=50, anchor=CENTER)
+    alarm_tree.column("time", width=120, anchor=CENTER)
+    alarm_tree.column("message", width=200, anchor=W)
+    alarm_tree.column("extra", width=120, anchor=CENTER)
+    
+    style = ttk.Style()
+    style.configure("Treeview", 
+                    background="#FFFFFF",
+                    foreground="#333333",
+                    rowheight=28,
+                    fieldbackground="#FFFFFF",
+                    font=("Arial", 10))
+    
+    style.configure("Treeview.Heading",
+                    background="#4A90D9",
+                    foreground="white",
+                    font=("Arial", 10, "bold"))
+    
+    style.map('Treeview', selectedbackground='#4A90D9', selectedforeground='white')
+    
+    alarm_tree.bind('<Double-1>', lambda e: show_inline_edit())
+    alarm_tree.bind('<Button-3>', lambda e: toggle_alarm_enabled())
+    alarm_tree.bind('<Return>', lambda e: show_inline_edit())
+    
+    scrollbar = Scrollbar(parent, orient=VERTICAL, command=alarm_tree.yview)
+    alarm_tree.config(yscrollcommand=scrollbar.set)
+    
+    alarm_tree.pack(side=LEFT, fill=BOTH, expand=True)
+    scrollbar.pack(side=RIGHT, fill=Y)
+
 root = Tk()
 root.title("高级时钟闹钟")
-root.geometry("450x550")
+root.geometry("550x600")
 root.resizable(False, False)
 
-# Load saved data first
 load_alarms()
 
-# Create frames for better layout management
 clock_frame = Frame(root)
 clock_frame.pack(pady=10)
 
 format_frame = Frame(root)
 format_frame.pack(pady=5)
 
-alarm_frame = Frame(root)
-alarm_frame.pack(pady=10)
+alarm_input_frame = Frame(root, bg="#F0F0F0", relief=GROOVE, bd=2)
+alarm_input_frame.pack(pady=10, padx=10, fill=X)
 
 list_frame = Frame(root)
-list_frame.pack(pady=10)
+list_frame.pack(pady=10, padx=10, fill=BOTH, expand=True)
 
 settings_frame = Frame(root)
 settings_frame.pack(pady=5)
 
-# Create labels for time and date
-time_label = Label(clock_frame, font=("Arial", 48), fg="blue")
-date_label = Label(clock_frame, font=("Arial", 20))
+time_label = Label(clock_frame, font=("Arial", 48, "bold"), fg="#2C3E50")
+date_label = Label(clock_frame, font=("Arial", 18), fg="#7F8C8D")
 
-# Create time format toggle
-format_label = Label(format_frame, text=f"当前格式: {'24小时制' if time_format_24h else '12小时制'}")
+format_label = Label(format_frame, text=f"当前格式: {'24小时制' if time_format_24h else '12小时制'}", 
+                     font=("Arial", 10))
 format_btn = Button(format_frame, text="切换到12小时制" if time_format_24h else "切换到24小时制", 
-                    command=toggle_time_format)
+                    command=toggle_time_format, font=("Arial", 10), bg="#3498DB", fg="white", padx=10)
 
-# Create alarm entry field and buttons
-alarm_label = Label(alarm_frame, text=f"设置闹钟 ({'HH:MM' if time_format_24h else 'HH:MM 或 HH:MM AM/PM'}):")
-alarm_entry = Entry(alarm_frame, width=20)
+input_title = Label(alarm_input_frame, text="添加新闹钟", font=("Arial", 12, "bold"), 
+                    bg="#F0F0F0", fg="#2C3E50")
+input_title.grid(row=0, column=0, columnspan=4, padx=5, pady=(10, 5), sticky=W)
 
-# Message entry for alarm
-alarm_message_label = Label(alarm_frame, text="播报消息 (可选):")
-alarm_message_entry = Entry(alarm_frame, width=30)
+alarm_label = Label(alarm_input_frame, text=f"时间:", 
+                     font=("Arial", 10), bg="#F0F0F0")
+alarm_entry = Entry(alarm_input_frame, width=18, font=("Arial", 11))
 
-# Buttons
-set_alarm_button = Button(alarm_frame, text="设置闹钟", command=set_alarm, width=15)
-edit_alarm_button = Button(alarm_frame, text="编辑选中", command=edit_alarm, width=15)
-delete_alarm_button = Button(alarm_frame, text="删除选中", command=delete_alarm, width=15)
+alarm_message_label = Label(alarm_input_frame, text="消息:", 
+                              font=("Arial", 10), bg="#F0F0F0")
+alarm_message_entry = Entry(alarm_input_frame, width=25, font=("Arial", 11))
 
-# Create alarm list display
-alarm_listbox = Listbox(list_frame, font=("Arial", 12), height=10, width=45, selectmode=SINGLE)
-alarm_scrollbar = Scrollbar(list_frame, orient=VERTICAL, command=alarm_listbox.yview)
-alarm_listbox.config(yscrollcommand=alarm_scrollbar.set)
+set_alarm_button = Button(alarm_input_frame, text="➕ 添加闹钟", command=set_alarm, 
+                           font=("Arial", 10, "bold"), bg="#27AE60", fg="white", padx=15, pady=5)
 
-# Bind double-click to toggle enabled
-alarm_listbox.bind('<Double-1>', toggle_alarm_enabled)
+edit_button = Button(alarm_input_frame, text="✏️ 编辑选中", command=show_inline_edit, 
+                      font=("Arial", 10), bg="#F39C12", fg="white", padx=10, pady=5)
 
-# Create settings buttons
-chime_btn = Button(settings_frame, text="关闭整点报时" if enable_hourly_chime else "开启整点报时", 
-                   command=toggle_hourly_chime, width=15)
+delete_button = Button(alarm_input_frame, text="🗑️ 删除选中", command=delete_alarm, 
+                        font=("Arial", 10), bg="#E74C3C", fg="white", padx=10, pady=5)
 
-# Arrange widgets
-# Clock frame
+list_title = Label(list_frame, text="闹钟列表 (双击编辑 / 右键切换启用状态)", 
+                   font=("Arial", 10, "bold"), fg="#34495E")
+list_title.pack(anchor=W, pady=(0, 5))
+
+create_alarm_tree(list_frame)
+
+if enable_hourly_chime:
+    chime_btn = Button(settings_frame, text="🔕 关闭整点报时", 
+                       command=toggle_hourly_chime, font=("Arial", 10, "bold"), 
+                       bg="#FF6B6B", fg="white", padx=15, pady=5)
+else:
+    chime_btn = Button(settings_frame, text="🔔 开启整点报时", 
+                       command=toggle_hourly_chime, font=("Arial", 10, "bold"), 
+                       bg="#4ECDC4", fg="white", padx=15, pady=5)
+
 time_label.pack()
 date_label.pack()
 
-# Format frame
 format_label.pack(side=LEFT, padx=10)
 format_btn.pack(side=LEFT, padx=10)
 
-# Alarm frame
-alarm_label.grid(row=0, column=0, columnspan=2, padx=5, pady=5, sticky=W)
-alarm_entry.grid(row=1, column=0, columnspan=2, padx=5, pady=5, sticky=W+E)
-alarm_message_label.grid(row=2, column=0, columnspan=2, padx=5, pady=5, sticky=W)
-alarm_message_entry.grid(row=3, column=0, columnspan=2, padx=5, pady=5, sticky=W+E)
-set_alarm_button.grid(row=4, column=0, padx=5, pady=5)
-edit_alarm_button.grid(row=4, column=1, padx=5, pady=5)
-delete_alarm_button.grid(row=5, column=0, columnspan=2, padx=5, pady=5)
+alarm_label.grid(row=1, column=0, padx=10, pady=5, sticky=E)
+alarm_entry.grid(row=1, column=1, padx=5, pady=5, sticky=W)
+alarm_message_label.grid(row=1, column=2, padx=10, pady=5, sticky=E)
+alarm_message_entry.grid(row=1, column=3, padx=5, pady=5, sticky=W)
+set_alarm_button.grid(row=2, column=0, columnspan=2, padx=10, pady=10, sticky=W)
+edit_button.grid(row=2, column=2, padx=5, pady=10)
+delete_button.grid(row=2, column=3, padx=5, pady=10, sticky=E)
 
-# List frame
-alarm_listbox.grid(row=0, column=0)
-alarm_scrollbar.grid(row=0, column=1, sticky="ns")
-
-# Settings frame
 chime_btn.pack(pady=5)
 
-# Instructions label
-instructions = Label(root, text="提示: 双击闹钟可启用/禁用", font=("Arial", 9), fg="gray")
-instructions.pack(pady=5)
-
-# Update alarm list with loaded data
 update_alarm_list()
 
-# Start updating the clock and checking alarms
 update_clock()
 check_alarms()
 
-# Start the GUI event loop
 root.mainloop()
