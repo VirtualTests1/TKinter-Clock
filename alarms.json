@@ -8,7 +8,7 @@
     },
     {
       "time": "21:01",
-      "enabled": true,
+      "enabled": false,
       "snooze_time": null,
       "message": "111111"
     }

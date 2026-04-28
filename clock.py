@@ -7,27 +7,20 @@ import threading
 import json
 import os
 
-# Check the operating system for sound notifications
 if platform.system() == "Windows":
     import winsound
 else:
     import os
 
-# Global variables
 time_format_24h = True
 alarms = []
 alarm_file = "alarms.json"
 last_hour = -1
 
-# Voice settings
 enable_hourly_chime = False
 
-# UI references
 alarm_tree = None
 edit_window = None
-edit_time_entry = None
-edit_msg_entry = None
-edit_enabled_var = None
 current_edit_index = None
 
 def get_time():
@@ -63,11 +56,11 @@ def toggle_time_format():
     if time_format_24h:
         format_btn.config(text="切换到12小时制")
         format_label.config(text="当前格式: 24小时制")
-        alarm_label.config(text="设置闹钟 (HH:MM):")
+        alarm_label.config(text="时间 (HH:MM):")
     else:
         format_btn.config(text="切换到24小时制")
         format_label.config(text="当前格式: 12小时制")
-        alarm_label.config(text="设置闹钟 (HH:MM 或 HH:MM AM/PM):")
+        alarm_label.config(text="时间 (HH:MM 或 HH:MM AM/PM):")
     
     update_alarm_list()
 
@@ -124,7 +117,7 @@ def trigger_alarm(alarm, is_snooze=False):
 def show_alarm_window(alarm, title, message):
     alarm_window = Toplevel(root)
     alarm_window.title(title)
-    alarm_window.geometry("400x250")
+    alarm_window.geometry("420x280")
     alarm_window.resizable(False, False)
     alarm_window.attributes('-topmost', True)
     
@@ -143,8 +136,8 @@ def show_alarm_window(alarm, title, message):
     title_label.pack()
     
     msg_label = Label(alarm_window, text=message, font=("Arial", 12), 
-                      wraplength=350, justify=CENTER)
-    msg_label.pack(pady=15)
+                      wraplength=380, justify=CENTER)
+    msg_label.pack(pady=15, padx=20)
     
     snooze_frame = Frame(alarm_window)
     snooze_frame.pack(pady=10)
@@ -175,13 +168,13 @@ def show_alarm_window(alarm, title, message):
     
     snooze_btn = Button(btn_frame, text=f"😴 贪睡 {snooze_var.get()} 分钟", 
                          command=snooze, font=("Arial", 11, "bold"), 
-                         width=14, bg="#FFD93D", fg="#333")
-    snooze_btn.pack(side=LEFT, padx=10)
+                         width=16, bg="#FFD93D", fg="#333")
+    snooze_btn.pack(side=LEFT, padx=15)
     
     dismiss_btn = Button(btn_frame, text="✕ 关闭", command=dismiss, 
                           font=("Arial", 11, "bold"), 
-                          width=10, bg="#6BCB77", fg="white")
-    dismiss_btn.pack(side=LEFT, padx=10)
+                          width=12, bg="#6BCB77", fg="white")
+    dismiss_btn.pack(side=LEFT, padx=15)
     
     threading.Thread(target=speak_alarm_message, args=(alarm,)).start()
 
@@ -358,22 +351,26 @@ def delete_alarm():
     update_alarm_list()
     save_alarms()
 
-def toggle_alarm_enabled(event=None):
-    selection = alarm_tree.selection()
-    if not selection:
-        return
-    
-    for item in selection:
-        index = alarm_tree.index(item)
-        if 0 <= index < len(alarms):
-            alarm = alarms[index]
-            alarm['enabled'] = not alarm.get('enabled', True)
-    
-    update_alarm_list()
-    save_alarms()
+def toggle_alarm_enabled_by_index(index):
+    if 0 <= index < len(alarms):
+        alarm = alarms[index]
+        alarm['enabled'] = not alarm.get('enabled', True)
+        update_alarm_list()
+        save_alarms()
+
+def on_right_click(event):
+    row_id = alarm_tree.identify_row(event.y)
+    if row_id:
+        if alarm_tree.selection() != (row_id,):
+            alarm_tree.selection_set(row_id)
+        try:
+            index = int(row_id)
+            toggle_alarm_enabled_by_index(index)
+        except ValueError:
+            pass
 
 def show_inline_edit(event=None):
-    global edit_window, edit_time_entry, edit_msg_entry, edit_enabled_var, current_edit_index
+    global edit_window, current_edit_index
     
     selection = alarm_tree.selection()
     if not selection:
@@ -381,7 +378,11 @@ def show_inline_edit(event=None):
         return
     
     item = selection[0]
-    index = alarm_tree.index(item)
+    try:
+        index = int(item)
+    except ValueError:
+        return
+    
     if index < 0 or index >= len(alarms):
         return
     
@@ -391,70 +392,77 @@ def show_inline_edit(event=None):
     current_edit_index = index
     alarm = alarms[index]
     
-    bbox = alarm_tree.bbox(item)
-    if not bbox:
-        return
-    
-    x, y, width, height = bbox
-    
-    tree_x = alarm_tree.winfo_rootx()
-    tree_y = alarm_tree.winfo_rooty()
-    
     edit_window = Toplevel(root)
-    edit_window.overrideredirect(True)
-    edit_window.geometry(f"{width + 20}x{120}")
-    edit_window.configure(bg="#E8F4FD")
+    edit_window.title("编辑闹钟")
+    edit_window.geometry("380x220")
+    edit_window.resizable(False, False)
+    edit_window.transient(root)
+    edit_window.grab_set()
     
     edit_window.update_idletasks()
     ew_width = edit_window.winfo_width()
     ew_height = edit_window.winfo_height()
     
-    pos_x = tree_x + x - 10
-    pos_y = tree_y + y + height
+    root.update_idletasks()
+    root_x = root.winfo_rootx()
+    root_y = root.winfo_rooty()
+    root_w = root.winfo_width()
+    root_h = root.winfo_height()
+    
+    pos_x = root_x + (root_w - ew_width) // 2
+    pos_y = root_y + (root_h - ew_height) // 2
     
     screen_width = root.winfo_screenwidth()
     screen_height = root.winfo_screenheight()
     
+    if pos_x < 0:
+        pos_x = 10
+    if pos_y < 0:
+        pos_y = 10
     if pos_x + ew_width > screen_width:
         pos_x = screen_width - ew_width - 10
     if pos_y + ew_height > screen_height:
-        pos_y = tree_y + y - ew_height - 5
+        pos_y = screen_height - ew_height - 10
     
     edit_window.geometry(f"+{pos_x}+{pos_y}")
     
-    frame = Frame(edit_window, bg="#E8F4FD", padx=10, pady=10)
-    frame.pack(fill=BOTH, expand=True)
+    main_frame = Frame(edit_window, padx=20, pady=15)
+    main_frame.pack(fill=BOTH, expand=True)
     
-    time_frame = Frame(frame, bg="#E8F4FD")
-    time_frame.pack(fill=X, pady=2)
-    Label(time_frame, text="时间:", font=("Arial", 9), bg="#E8F4FD").pack(side=LEFT)
-    edit_time_entry = Entry(time_frame, font=("Arial", 10), width=15)
-    edit_time_entry.pack(side=LEFT, padx=5)
+    title_label = Label(main_frame, text="编辑闹钟", font=("Arial", 14, "bold"), fg="#2C3E50")
+    title_label.pack(pady=(0, 15))
+    
+    time_frame = Frame(main_frame)
+    time_frame.pack(fill=X, pady=5)
+    Label(time_frame, text="闹钟时间:", font=("Arial", 10), width=10, anchor=W).pack(side=LEFT)
+    edit_time_entry = Entry(time_frame, font=("Arial", 11), width=20)
+    edit_time_entry.pack(side=LEFT, padx=10)
     edit_time_entry.insert(0, format_time_for_display(alarm['time']))
     
-    msg_frame = Frame(frame, bg="#E8F4FD")
-    msg_frame.pack(fill=X, pady=2)
-    Label(msg_frame, text="消息:", font=("Arial", 9), bg="#E8F4FD").pack(side=LEFT)
-    edit_msg_entry = Entry(msg_frame, font=("Arial", 10), width=25)
-    edit_msg_entry.pack(side=LEFT, padx=5)
+    msg_frame = Frame(main_frame)
+    msg_frame.pack(fill=X, pady=5)
+    Label(msg_frame, text="播报消息:", font=("Arial", 10), width=10, anchor=W).pack(side=LEFT)
+    edit_msg_entry = Entry(msg_frame, font=("Arial", 11), width=30)
+    edit_msg_entry.pack(side=LEFT, padx=10)
     edit_msg_entry.insert(0, alarm.get('message', ''))
     
-    edit_enabled_var = BooleanVar(value=alarm.get('enabled', True))
-    enabled_check = Checkbutton(frame, text="启用", variable=edit_enabled_var, 
-                                 font=("Arial", 9), bg="#E8F4FD", selectcolor="#E8F4FD")
-    enabled_check.pack(anchor=W, pady=2)
+    enabled_var = BooleanVar(value=alarm.get('enabled', True))
+    enabled_check = Checkbutton(main_frame, text="启用此闹钟", variable=enabled_var, 
+                                 font=("Arial", 10))
+    enabled_check.pack(pady=10, anchor=W)
     
-    btn_frame = Frame(frame, bg="#E8F4FD")
-    btn_frame.pack(fill=X, pady=5)
+    btn_frame = Frame(main_frame)
+    btn_frame.pack(pady=15)
     
-    def save_inline_edit():
+    def save_edit():
         global current_edit_index, edit_window
         
         new_time_str = edit_time_entry.get().strip()
         new_message = edit_msg_entry.get().strip()
-        new_enabled = edit_enabled_var.get()
+        new_enabled = enabled_var.get()
         
         if current_edit_index is None or current_edit_index >= len(alarms):
+            edit_window.grab_release()
             edit_window.destroy()
             edit_window = None
             current_edit_index = None
@@ -477,38 +485,50 @@ def show_inline_edit(event=None):
             update_alarm_list()
             save_alarms()
             
+            edit_window.grab_release()
             edit_window.destroy()
             edit_window = None
             current_edit_index = None
             
+            messagebox.showinfo("成功", "闹钟已更新")
+            
         except ValueError:
             messagebox.showerror("时间格式错误", "请输入有效的时间格式")
     
-    def cancel_inline_edit():
+    def cancel_edit():
         global edit_window, current_edit_index
+        edit_window.grab_release()
         edit_window.destroy()
         edit_window = None
         current_edit_index = None
     
-    save_btn = Button(btn_frame, text="保存", command=save_inline_edit, 
-                      font=("Arial", 9, "bold"), bg="#4CAF50", fg="white", width=8)
-    save_btn.pack(side=LEFT, padx=3)
+    save_btn = Button(btn_frame, text="保存", command=save_edit, 
+                      font=("Arial", 11, "bold"), bg="#4CAF50", fg="white", 
+                      width=12, padx=10, pady=5)
+    save_btn.pack(side=LEFT, padx=20)
     
-    cancel_btn = Button(btn_frame, text="取消", command=cancel_inline_edit, 
-                        font=("Arial", 9), width=8)
-    cancel_btn.pack(side=LEFT, padx=3)
+    cancel_btn = Button(btn_frame, text="取消", command=cancel_edit, 
+                        font=("Arial", 11), bg="#95A5A6", fg="white", 
+                        width=12, padx=10, pady=5)
+    cancel_btn.pack(side=LEFT, padx=20)
     
     edit_time_entry.focus_set()
-    edit_window.grab_set()
     
-    def on_focus_out(event):
-        cancel_inline_edit()
+    edit_window.bind("<Return>", lambda e: save_edit())
+    edit_window.bind("<Escape>", lambda e: cancel_edit())
+    edit_time_entry.bind("<Return>", lambda e: save_edit())
+    edit_time_entry.bind("<Escape>", lambda e: cancel_edit())
+    edit_msg_entry.bind("<Return>", lambda e: save_edit())
+    edit_msg_entry.bind("<Escape>", lambda e: cancel_edit())
     
-    edit_window.bind("<FocusOut>", on_focus_out)
-    edit_time_entry.bind("<Return>", lambda e: save_inline_edit())
-    edit_time_entry.bind("<Escape>", lambda e: cancel_inline_edit())
-    edit_msg_entry.bind("<Return>", lambda e: save_inline_edit())
-    edit_msg_entry.bind("<Escape>", lambda e: cancel_inline_edit())
+    def on_closing():
+        global edit_window, current_edit_index
+        edit_window.grab_release()
+        edit_window.destroy()
+        edit_window = None
+        current_edit_index = None
+    
+    edit_window.protocol("WM_DELETE_WINDOW", on_closing)
 
 def update_alarm_list():
     global alarm_tree
@@ -524,7 +544,6 @@ def update_alarm_list():
         snooze = alarm.get('snooze_time')
         
         status_icon = "✓" if enabled else "✗"
-        status_text = "启用" if enabled else "禁用"
         
         if snooze:
             snooze_display = format_time_for_display(snooze)
@@ -609,10 +628,10 @@ def create_alarm_tree(parent):
     alarm_tree.heading("message", text="播报消息")
     alarm_tree.heading("extra", text="附加信息")
     
-    alarm_tree.column("status", width=50, anchor=CENTER)
-    alarm_tree.column("time", width=120, anchor=CENTER)
-    alarm_tree.column("message", width=200, anchor=W)
-    alarm_tree.column("extra", width=120, anchor=CENTER)
+    alarm_tree.column("status", width=50, anchor=CENTER, minwidth=50)
+    alarm_tree.column("time", width=100, anchor=CENTER, minwidth=80)
+    alarm_tree.column("message", width=200, anchor=W, minwidth=100)
+    alarm_tree.column("extra", width=120, anchor=CENTER, minwidth=80)
     
     style = ttk.Style()
     style.configure("Treeview", 
@@ -629,9 +648,9 @@ def create_alarm_tree(parent):
     
     style.map('Treeview', selectedbackground='#4A90D9', selectedforeground='white')
     
-    alarm_tree.bind('<Double-1>', lambda e: show_inline_edit())
-    alarm_tree.bind('<Button-3>', lambda e: toggle_alarm_enabled())
-    alarm_tree.bind('<Return>', lambda e: show_inline_edit())
+    alarm_tree.bind('<Double-1>', show_inline_edit)
+    alarm_tree.bind('<Button-3>', on_right_click)
+    alarm_tree.bind('<Return>', show_inline_edit)
     
     scrollbar = Scrollbar(parent, orient=VERTICAL, command=alarm_tree.yview)
     alarm_tree.config(yscrollcommand=scrollbar.set)
@@ -641,25 +660,31 @@ def create_alarm_tree(parent):
 
 root = Tk()
 root.title("高级时钟闹钟")
-root.geometry("550x600")
-root.resizable(False, False)
+root.geometry("600x620")
+root.minsize(550, 550)
+root.resizable(True, True)
 
 load_alarms()
 
+root.columnconfigure(0, weight=1)
+root.rowconfigure(3, weight=1)
+
 clock_frame = Frame(root)
-clock_frame.pack(pady=10)
+clock_frame.pack(pady=10, fill=X)
 
 format_frame = Frame(root)
-format_frame.pack(pady=5)
+format_frame.pack(pady=5, fill=X)
 
 alarm_input_frame = Frame(root, bg="#F0F0F0", relief=GROOVE, bd=2)
-alarm_input_frame.pack(pady=10, padx=10, fill=X)
+alarm_input_frame.pack(pady=10, padx=15, fill=X)
 
 list_frame = Frame(root)
-list_frame.pack(pady=10, padx=10, fill=BOTH, expand=True)
+list_frame.pack(pady=10, padx=15, fill=BOTH, expand=True)
+list_frame.columnconfigure(0, weight=1)
+list_frame.rowconfigure(1, weight=1)
 
 settings_frame = Frame(root)
-settings_frame.pack(pady=5)
+settings_frame.pack(pady=10, fill=X)
 
 time_label = Label(clock_frame, font=("Arial", 48, "bold"), fg="#2C3E50")
 date_label = Label(clock_frame, font=("Arial", 18), fg="#7F8C8D")
@@ -671,7 +696,7 @@ format_btn = Button(format_frame, text="切换到12小时制" if time_format_24h
 
 input_title = Label(alarm_input_frame, text="添加新闹钟", font=("Arial", 12, "bold"), 
                     bg="#F0F0F0", fg="#2C3E50")
-input_title.grid(row=0, column=0, columnspan=4, padx=5, pady=(10, 5), sticky=W)
+input_title.grid(row=0, column=0, columnspan=6, padx=15, pady=(10, 5), sticky=W)
 
 alarm_label = Label(alarm_input_frame, text=f"时间:", 
                      font=("Arial", 10), bg="#F0F0F0")
@@ -684,13 +709,13 @@ alarm_message_entry = Entry(alarm_input_frame, width=25, font=("Arial", 11))
 set_alarm_button = Button(alarm_input_frame, text="➕ 添加闹钟", command=set_alarm, 
                            font=("Arial", 10, "bold"), bg="#27AE60", fg="white", padx=15, pady=5)
 
-edit_button = Button(alarm_input_frame, text="✏️ 编辑选中", command=show_inline_edit, 
+edit_button = Button(alarm_input_frame, text="✏️ 编辑", command=show_inline_edit, 
                       font=("Arial", 10), bg="#F39C12", fg="white", padx=10, pady=5)
 
-delete_button = Button(alarm_input_frame, text="🗑️ 删除选中", command=delete_alarm, 
+delete_button = Button(alarm_input_frame, text="🗑️ 删除", command=delete_alarm, 
                         font=("Arial", 10), bg="#E74C3C", fg="white", padx=10, pady=5)
 
-list_title = Label(list_frame, text="闹钟列表 (双击编辑 / 右键切换启用状态)", 
+list_title = Label(list_frame, text="闹钟列表 (双击编辑 / 右键切换状态)", 
                    font=("Arial", 10, "bold"), fg="#34495E")
 list_title.pack(anchor=W, pady=(0, 5))
 
@@ -711,13 +736,20 @@ date_label.pack()
 format_label.pack(side=LEFT, padx=10)
 format_btn.pack(side=LEFT, padx=10)
 
-alarm_label.grid(row=1, column=0, padx=10, pady=5, sticky=E)
+alarm_input_frame.columnconfigure(0, weight=0)
+alarm_input_frame.columnconfigure(1, weight=0)
+alarm_input_frame.columnconfigure(2, weight=0)
+alarm_input_frame.columnconfigure(3, weight=0)
+alarm_input_frame.columnconfigure(4, weight=0)
+alarm_input_frame.columnconfigure(5, weight=1)
+
+alarm_label.grid(row=1, column=0, padx=(15, 5), pady=5, sticky=E)
 alarm_entry.grid(row=1, column=1, padx=5, pady=5, sticky=W)
-alarm_message_label.grid(row=1, column=2, padx=10, pady=5, sticky=E)
+alarm_message_label.grid(row=1, column=2, padx=(10, 5), pady=5, sticky=E)
 alarm_message_entry.grid(row=1, column=3, padx=5, pady=5, sticky=W)
-set_alarm_button.grid(row=2, column=0, columnspan=2, padx=10, pady=10, sticky=W)
-edit_button.grid(row=2, column=2, padx=5, pady=10)
-delete_button.grid(row=2, column=3, padx=5, pady=10, sticky=E)
+set_alarm_button.grid(row=1, column=4, padx=(15, 5), pady=5)
+edit_button.grid(row=1, column=5, padx=5, pady=5, sticky=W)
+delete_button.grid(row=2, column=0, columnspan=6, padx=15, pady=10)
 
 chime_btn.pack(pady=5)
 
