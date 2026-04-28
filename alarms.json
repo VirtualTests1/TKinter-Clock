@@ -1,0 +1,18 @@
+{
+  "alarms": [
+    {
+      "time": "12:00",
+      "enabled": true,
+      "snooze_time": null,
+      "message": ""
+    },
+    {
+      "time": "21:01",
+      "enabled": false,
+      "snooze_time": null,
+      "message": "111111"
+    }
+  ],
+  "time_format_24h": false,
+  "enable_hourly_chime": false
+}
